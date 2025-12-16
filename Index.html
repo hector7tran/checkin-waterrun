@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The Wavolution - Vercel Edition</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <style>
+    .bg-water { background: linear-gradient(135deg, #0284c7 0%, #38bdf8 100%); }
+    .loader { border: 3px solid #f3f3f3; border-top: 3px solid #3498db; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex items-center justify-center p-3">
+
+  <div class="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden relative border border-slate-100">
+    <div class="bg-water p-6 text-center text-white">
+      <h1 class="text-2xl font-black uppercase italic tracking-tighter text-shadow-sm">The Wavolution</h1>
+      <p class="text-[10px] font-bold tracking-[0.2em] opacity-80 uppercase">Waterbomb Cosplay Event 2025</p>
+    </div>
+
+    <div class="p-4 grid grid-cols-2 gap-3 bg-slate-50/50">
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-100 text-center">
+        <span class="block text-[10px] font-bold text-slate-400 uppercase">Đã Check-in</span>
+        <span id="stat-checked" class="text-2xl font-black text-sky-600">--</span>
+      </div>
+      <div class="bg-white p-3 rounded-2xl shadow-sm border border-slate-100 text-center">
+        <span class="block text-[10px] font-bold text-slate-400 uppercase">Quà Còn Lại</span>
+        <span id="stat-remain" class="text-2xl font-black text-emerald-500">--</span>
+      </div>
+    </div>
+
+    <div id="loading-overlay" class="absolute inset-x-0 bottom-0 top-[120px] bg-white z-50 flex flex-col items-center justify-center">
+        <div class="loader w-8 h-8 mb-3"></div>
+        <p class="text-xs font-bold text-slate-400 animate-pulse">ĐANG TẢI DỮ LIỆU NHÂN VIÊN...</p>
+    </div>
+
+    <div class="p-6 space-y-5">
+      <div>
+        <label class="text-[11px] font-black text-slate-400 uppercase ml-1">Mã nhân viên (8 số)</label>
+        <input type="tel" id="empId" maxlength="8" oninput="handleIdSearch(this)" 
+               class="w-full p-4 bg-slate-100 rounded-2xl text-center text-2xl font-mono font-bold focus:ring-4 focus:ring-sky-200 outline-none transition-all" placeholder="00000000">
+      </div>
+
+      <div class="bg-slate-50 p-4 rounded-2xl border border-dashed border-slate-200">
+        <p class="text-[10px] font-bold text-slate-400 uppercase mb-1">Thông tin xác thực</p>
+        <p id="empNameDisplay" class="text-lg font-bold text-slate-700">Chưa xác định</p>
+        <p id="empDeptDisplay" class="text-xs font-medium text-slate-400 italic">Nhập ID để tra cứu...</p>
+      </div>
+
+      <div>
+        <label class="flex flex-col items-center justify-center w-full h-40 border-4 border-dashed border-slate-200 rounded-3xl cursor-pointer hover:bg-slate-50 transition-colors relative overflow-hidden">
+            <div id="camera-prompt" class="flex flex-col items-center">
+                <svg class="w-10 h-10 text-slate-300 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" stroke-width="2"/></svg>
+                <span class="text-[11px] font-bold text-slate-400 uppercase">Chụp ảnh cosplay</span>
+            </div>
+            <img id="preview" class="absolute inset-0 w-full h-full object-cover hidden">
+            <input type="file" id="camera" accept="image/*" capture="environment" class="hidden" onchange="handleImage(this)">
+        </label>
+      </div>
+
+      <button id="submitBtn" onclick="doCheckIn()" disabled
+              class="w-full py-5 bg-slate-200 text-slate-400 font-black rounded-2xl uppercase tracking-widest shadow-lg transition-all active:scale-95 disabled:opacity-50">
+        Xác nhận Check-in
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // --- CẤU HÌNH ---
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyN8MDNSyH76sEABbvMCrBK9JKNw4uIp_-oyP604C-hau6hgQDZC2jii8Ae4eXcJZQp/exec";
+    
+    let db = [];
+    let currentEmp = null;
+    let photoBase64 = null;
+
+    // --- KHỞI TẠO: LẤY DATA TỪ GOOGLE SCRIPT ---
+    window.onload = async () => {
+        try {
+            const resp = await fetch(SCRIPT_URL);
+            const data = await resp.json();
+            db = data.employees;
+            updateStatsUI(data.stats.checkedIn);
+            document.getElementById('loading-overlay').classList.add('hidden');
+        } catch (e) {
+            Swal.fire("Lỗi kết nối", "Không thể tải database từ Google", "error");
+        }
+    };
+
+    function updateStatsUI(checked) {
+        document.getElementById('stat-checked').innerText = checked;
+        document.getElementById('stat-remain').innerText = 200 - checked;
+    }
+
+    // --- TRA CỨU TẠI CHỖ (INSTANT SEARCH) ---
+    function handleIdSearch(input) {
+        input.value = input.value.replace(/\D/g, '');
+        const id = input.value;
+        if (id.length === 8) {
+            const found = db.find(r => r[0] === id);
+            if (found) {
+                currentEmp = { id, name: found[1], dept: found[2] };
+                document.getElementById('empNameDisplay').innerText = found[1];
+                document.getElementById('empDeptDisplay').innerText = found[2];
+                input.classList.add('text-emerald-500');
+                checkValidation();
+            } else {
+                Swal.fire("Lỗi", "Không tìm thấy nhân viên này!", "warning");
+                input.value = "";
+            }
+        }
+    }
+
+    // --- XỬ LÝ ẢNH ---
+    function handleImage(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.src = e.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const MAX = 1000;
+                    let w = img.width, h = img.height;
+                    if (w > h) { if (w > MAX) { h *= MAX/w; w = MAX; } }
+                    else { if (h > MAX) { w *= MAX/h; h = MAX; } }
+                    canvas.width = w; canvas.height = h;
+                    ctx.drawImage(img, 0, 0, w, h);
+                    photoBase64 = canvas.toDataURL('image/jpeg', 0.7);
+                    document.getElementById('preview').src = photoBase64;
+                    document.getElementById('preview').classList.remove('hidden');
+                    document.getElementById('camera-prompt').classList.add('hidden');
+                    checkValidation();
+                };
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function checkValidation() {
+        const btn = document.getElementById('submitBtn');
+        if (currentEmp && photoBase64) {
+            btn.disabled = false;
+            btn.className = "w-full py-5 bg-sky-500 text-white font-black rounded-2xl uppercase tracking-widest shadow-xl shadow-sky-200 active:scale-95 transition-all";
+        }
+    }
+
+    // --- GỬI DỮ LIỆU VỀ GOOGLE SCRIPT ---
+    async function doCheckIn() {
+        const btn = document.getElementById('submitBtn');
+        btn.innerHTML = '<div class="loader mx-auto"></div>';
+        btn.disabled = true;
+
+        const payload = {
+            empId: currentEmp.id,
+            empName: currentEmp.name,
+            empDept: currentEmp.dept,
+            imageBase64: photoBase64
+        };
+
+        try {
+            // Chế độ 'no-cors' không lấy được kết quả trả về, 
+            // nên ta dùng fetch bình thường vì doPost ở trên đã set MimeType JSON
+            const response = await fetch(SCRIPT_URL, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+            const res = await response.json();
+
+            if (res.success) {
+                // Optimistic UI update
+                const newCount = parseInt(document.getElementById('stat-checked').innerText) + 1;
+                updateStatsUI(newCount);
+                
+                Swal.fire("Thành công", "Đã check-in thành công!", "success").then(() => location.reload());
+            } else {
+                Swal.fire("Thất bại", res.message, "error");
+                btn.innerText = "Xác nhận Check-in";
+                btn.disabled = false;
+            }
+        } catch (err) {
+            Swal.fire("Lỗi kết nối", "Hãy kiểm tra mạng và thử lại", "error");
+            btn.innerText = "Xác nhận Check-in";
+            btn.disabled = false;
+        }
+    }
+  </script>
+</body>
+</html>
